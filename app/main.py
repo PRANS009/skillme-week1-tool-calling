@@ -1,0 +1,42 @@
+"""Interactive terminal interface."""
+from .config import get_settings
+from .llm_client import GeminiToolCallingAssistant
+
+BANNER = """\n========================================\n       SKILLME AI TOOL-CALLING DEMO\n========================================\nAsk about a sample order, or say hello.\nType 'exit' or 'quit' to finish.\n"""
+
+
+def main() -> None:
+    print(BANNER)
+    settings = get_settings()
+    try:
+        assistant = GeminiToolCallingAssistant(model_name=settings.model_name)
+    except RuntimeError as exc:
+        print(f"Configuration error: {exc}")
+        print("Copy .env.example to .env and add your Gemini API key.")
+        return
+
+    while True:
+        try:
+            message = input("\nYou: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nGoodbye!")
+            break
+        if not message:
+            print("Please enter a message.")
+            continue
+        if message.lower() in {"exit", "quit"}:
+            print("Goodbye!")
+            break
+        try:
+            result = assistant.ask(message)
+            for item in result["tool_results"]:
+                print(f"\n[Tool Called: {item['name']}]")
+                print(f"[Tool Result: {item['result']}]")
+            print(f"\nAssistant: {result['text']}")
+        except Exception:
+            # Keep provider exception details and possible request metadata out of the UI.
+            print("\nAssistant: I couldn't reach the AI service. Check your connection, API key, and model name, then try again.")
+
+
+if __name__ == "__main__":
+    main()
