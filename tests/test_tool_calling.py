@@ -1,6 +1,8 @@
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
+import pytest
+from google.genai.errors import APIError
 from app.llm_client import GeminiToolCallingAssistant
 
 
@@ -69,3 +71,47 @@ def test_empty_prompt_skips_api():
     result = GeminiToolCallingAssistant(client=client).ask("   ")
     assert result["tool_results"] == []
     client.models.generate_content.assert_not_called()
+
+
+@patch("app.llm_client.time.sleep")
+def test_transient_api_error_retries_with_exponential_backoff(sleep):
+    client = Mock()
+    client.models.generate_content.side_effect = [
+        APIError(503, {"error": {"message": "Unavailable"}}),
+        _response(text="Hello!"),
+    ]
+
+    result = GeminiToolCallingAssistant(client=client).ask("Hello")
+
+    assert result["text"] == "Hello!"
+    assert client.models.generate_content.call_count == 2
+    sleep.assert_called_once_with(1)
+
+
+@patch("app.llm_client.time.sleep")
+def test_non_transient_api_error_is_not_retried(sleep):
+    client = Mock()
+    client.models.generate_content.side_effect = APIError(
+        400, {"error": {"message": "Invalid request"}}
+    )
+
+    with pytest.raises(APIError) as exc_info:
+        GeminiToolCallingAssistant(client=client).ask("Hello")
+
+    assert exc_info.value.code == 400
+    client.models.generate_content.assert_called_once()
+    sleep.assert_not_called()
+
+
+@patch("app.llm_client.time.sleep")
+def test_transient_api_error_propagates_after_max_attempts(sleep):
+    client = Mock()
+    error = APIError(503, {"error": {"message": "Unavailable"}})
+    client.models.generate_content.side_effect = error
+
+    with pytest.raises(APIError) as exc_info:
+        GeminiToolCallingAssistant(client=client).ask("Hello")
+
+    assert exc_info.value is error
+    assert client.models.generate_content.call_count == 3
+    assert [call.args[0] for call in sleep.call_args_list] == [1, 2]

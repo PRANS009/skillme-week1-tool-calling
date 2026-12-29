@@ -1,10 +1,17 @@
 """Gemini client and explicit, bounded tool-calling orchestration."""
 from collections.abc import Callable
+import time
 from typing import Any
+
+from google.genai.errors import APIError
 
 from .config import get_settings
 from .schemas import ORDER_STATUS_TOOL_SCHEMA, TOOL_DESCRIPTION, TOOL_NAME
 from .tools import lookup_order_status
+
+MAX_GENERATION_ATTEMPTS = 3
+RETRY_BASE_DELAY_SECONDS = 1
+RETRYABLE_API_ERROR_CODES = {408, 429, 500, 502, 503, 504}
 
 SYSTEM_INSTRUCTION = (
     "You are a helpful order-support assistant for a fictional demo store. "
@@ -41,6 +48,26 @@ class GeminiToolCallingAssistant:
         self.max_tool_rounds = max(1, max_tool_rounds)
         self.tool = _build_tool()
 
+    def _generate_content(self, contents: list[Any]) -> Any:
+        for attempt in range(MAX_GENERATION_ATTEMPTS):
+            try:
+                return self.client.models.generate_content(
+                    model=self.model_name,
+                    contents=contents,
+                    config={
+                        "system_instruction": SYSTEM_INSTRUCTION,
+                        "tools": [self.tool],
+                        "temperature": 0.2,
+                    },
+                )
+            except APIError as exc:
+                if (
+                    exc.code not in RETRYABLE_API_ERROR_CODES
+                    or attempt == MAX_GENERATION_ATTEMPTS - 1
+                ):
+                    raise
+                time.sleep(RETRY_BASE_DELAY_SECONDS * (2 ** attempt))
+
     def ask(self, message: str) -> dict[str, Any]:
         prompt = message.strip()
         if not prompt:
@@ -49,15 +76,7 @@ class GeminiToolCallingAssistant:
         contents: list[Any] = [{"role": "user", "parts": [{"text": prompt}]}]
         tool_results: list[dict[str, Any]] = []
         for _round in range(self.max_tool_rounds):
-            response = self.client.models.generate_content(
-                model=self.model_name,
-                contents=contents,
-                config={
-                    "system_instruction": SYSTEM_INSTRUCTION,
-                    "tools": [self.tool],
-                    "temperature": 0.2,
-                },
-            )
+            response = self._generate_content(contents)
             calls = list(response.function_calls or [])
             if not calls:
                 return {"text": response.text or "I couldn't generate a response. Please try again.",

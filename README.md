@@ -141,6 +141,8 @@ The implementation in `app/tools.py` normalizes IDs to uppercase, validates inpu
 
 `app/llm_client.py` uses the official `google-genai` SDK v3's `client.models.generate_content()` interface with a declared `types.FunctionDeclaration`. Automatic function execution is disabled by using a declaration rather than passing a Python callable. The application reads `response.function_calls`, executes only names in its allow-listed registry, preserves the model's function-call content, and sends the result back with `types.Part.from_function_response`. A bounded loop supports multiple calls while preventing uncontrolled repeated calls.
 
+Transient Gemini API errors (HTTP 408, 429, 500, 502, 503, and 504) are retried up to two times with exponential backoff (1 and 2 seconds). Other API errors propagate without retrying.
+
 ## Tests
 
 The test suite mocks the Gemini client, so it does not need an API key or network request:
@@ -149,7 +151,7 @@ The test suite mocks the Gemini client, so it does not need an API key or networ
 python -m pytest -v
 ```
 
-Tests cover known orders, unknown orders, lowercase IDs, invalid inputs, schema requirements, unknown tools, malformed arguments, ordinary non-tool responses, mocked tool-call round trips, and the tool-call limit.
+Tests cover known orders, unknown orders, lowercase IDs, invalid inputs, schema requirements, unknown tools, malformed arguments, ordinary non-tool responses, mocked tool-call round trips, tool-call limits, and transient API retries.
 
 ## Security practices
 
