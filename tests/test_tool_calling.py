@@ -3,7 +3,9 @@ from unittest.mock import Mock, patch
 
 import pytest
 from google.genai.errors import APIError
+
 from app.llm_client import GeminiToolCallingAssistant
+from app.tools import lookup_order_status
 
 
 def _response(text=None, calls=None):
@@ -21,12 +23,51 @@ def test_mocked_tool_call_then_final_response():
         _response(calls=[("lookup_order_status", {"order_id": "A123"})]),
         _response(text="Order A123 is shipped."),
     ]
-    assistant = GeminiToolCallingAssistant(client=client, model_name="test-model")
+    order_lookup = Mock(wraps=lookup_order_status)
+    assistant = GeminiToolCallingAssistant(
+        client=client,
+        model_name="test-model",
+        tool_registry={"lookup_order_status": order_lookup},
+    )
     result = assistant.ask("Where is order A123?")
     assert result["text"] == "Order A123 is shipped."
     assert len(result["tool_results"]) == 1
     assert result["tool_results"][0]["result"]["status"] == "Shipped"
+    order_lookup.assert_called_once_with(order_id="A123")
+    first_request = client.models.generate_content.call_args_list[0]
+    assert first_request.kwargs["model"] == "test-model"
+    assert first_request.kwargs["contents"][0]["parts"][0]["text"] == (
+        "Where is order A123?"
+    )
+    assert first_request.kwargs["config"]["tools"][0]["function_declarations"][0][
+        "name"
+    ] == "lookup_order_status"
+    tool_response = client.models.generate_content.call_args_list[1].kwargs["contents"][-1]
+    assert tool_response["parts"][0]["function_response"]["response"]["result"] == (
+        result["tool_results"][0]["result"]
+    )
     assert client.models.generate_content.call_count == 2
+
+
+def test_unknown_order_result_is_returned_to_model_and_user():
+    client = Mock()
+    client.models.generate_content.side_effect = [
+        _response(calls=[("lookup_order_status", {"order_id": "A999"})]),
+        _response(text="I couldn't find order A999 in the sample records."),
+    ]
+
+    result = GeminiToolCallingAssistant(client=client).ask("Where is order A999?")
+
+    assert result["tool_results"][0]["result"] == {
+        "success": False,
+        "order_id": "A999",
+        "error": "Order not found",
+    }
+    assert result["text"] == "I couldn't find order A999 in the sample records."
+    sent_tool_result = client.models.generate_content.call_args_list[1].kwargs["contents"][-1]
+    assert sent_tool_result["parts"][0]["function_response"]["response"]["result"] == (
+        result["tool_results"][0]["result"]
+    )
 
 
 def test_ordinary_message_does_not_call_tool():

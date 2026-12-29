@@ -1,6 +1,8 @@
 """Interactive terminal interface."""
+from google.genai.errors import APIError
+
 from .config import get_settings
-from .llm_client import GeminiToolCallingAssistant
+from .llm_client import GeminiToolCallingAssistant, RETRYABLE_API_ERROR_CODES
 
 BANNER = """\n========================================\n       SKILLME AI TOOL-CALLING DEMO\n========================================\nAsk about a sample order, or say hello.\nType 'exit' or 'quit' to finish.\n"""
 
@@ -33,9 +35,17 @@ def main() -> None:
                 print(f"\n[Tool Called: {item['name']}]")
                 print(f"[Tool Result: {item['result']}]")
             print(f"\nAssistant: {result['text']}")
-        except Exception:
-            # Keep provider exception details and possible request metadata out of the UI.
-            print("\nAssistant: I couldn't reach the AI service. Check your connection, API key, and model name, then try again.")
+        except APIError as exc:
+            if exc.code in RETRYABLE_API_ERROR_CODES:
+                print(
+                    f"\nAssistant: Gemini is temporarily unavailable (HTTP {exc.code}) "
+                    "after retries. Please try again shortly."
+                )
+            else:
+                print(
+                    f"\nAssistant: Gemini rejected the request (HTTP {exc.code}). "
+                    "Check your API key and model name."
+                )
 
 
 if __name__ == "__main__":
