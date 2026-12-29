@@ -2,7 +2,11 @@
 from google.genai.errors import APIError
 
 from .config import get_settings
-from .llm_client import GeminiToolCallingAssistant, RETRYABLE_API_ERROR_CODES
+from .llm_client import (
+    GeminiToolCallingAssistant,
+    RETRYABLE_API_ERROR_CODES,
+    TRANSIENT_TRANSPORT_ERRORS,
+)
 
 BANNER = """\n========================================\n       SKILLME AI TOOL-CALLING DEMO\n========================================\nAsk about a sample order, or say hello.\nType 'exit' or 'quit' to finish.\n"""
 
@@ -36,7 +40,12 @@ def main() -> None:
                 print(f"[Tool Result: {item['result']}]")
             print(f"\nAssistant: {result['text']}")
         except APIError as exc:
-            if exc.code in RETRYABLE_API_ERROR_CODES:
+            if exc.code == 429:
+                print(
+                    "\nAssistant: Gemini's quota or rate limit has been reached. "
+                    "Please check your AI Studio limits and try again later."
+                )
+            elif exc.code in RETRYABLE_API_ERROR_CODES:
                 print(
                     f"\nAssistant: Gemini is temporarily unavailable (HTTP {exc.code}) "
                     "after retries. Please try again shortly."
@@ -46,6 +55,11 @@ def main() -> None:
                     f"\nAssistant: Gemini rejected the request (HTTP {exc.code}). "
                     "Check your API key and model name."
                 )
+        except TRANSIENT_TRANSPORT_ERRORS:
+            print(
+                "\nAssistant: Gemini timed out or could not be reached after retries. "
+                "Please try again shortly."
+            )
 
 
 if __name__ == "__main__":

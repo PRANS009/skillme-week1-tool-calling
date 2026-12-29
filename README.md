@@ -106,7 +106,7 @@ cp .env.example .env
 
 4. Edit `.env` and replace `your_api_key_here` with your key. Do not paste the key into source code, screenshots, commits, or public posts.
 
-The default model is `gemini-3.8-flash`. If that model is unavailable to your account, set `MODEL_NAME` to a currently available function-calling model in AI Studio.
+The default model is `gemini-3.8-flash`. If that model is unavailable to your account, set `MODEL_NAME` to a currently available function-calling model in AI Studio. `FALLBACK_MODEL_NAME` defaults to `gemini-3.6-flash`; set it to another available function-calling model, or leave it blank to disable model failover. Gemini requests have a 30-second timeout.
 
 ## Run the application
 
@@ -141,7 +141,7 @@ The implementation in `app/tools.py` normalizes IDs to uppercase, validates inpu
 
 `app/llm_client.py` uses the official `google-genai` SDK v3's `client.models.generate_content()` interface with a declared `types.FunctionDeclaration`. Automatic function execution is disabled by using a declaration rather than passing a Python callable. The application reads `response.function_calls`, executes only names in its allow-listed registry, preserves the model's function-call content, and sends the result back with `types.Part.from_function_response`. A bounded loop supports multiple calls while preventing uncontrolled repeated calls.
 
-Transient Gemini API errors (HTTP 408, 429, 500, 502, 503, and 504) are retried up to two times with exponential backoff (1 and 2 seconds). Other API errors propagate without retrying.
+Transient Gemini API errors (HTTP 408, 500, 502, 503, and 504) and transport timeouts are retried up to two times with exponential backoff (1 and 2 seconds). HTTP 429 quota/rate-limit errors are not retried immediately. When the primary model fails transiently, the configured fallback model is tried. If Gemini remains unavailable during a recognizable order lookup, the application uses the local sample-order tool and returns its actual result; it never invents order data. Other API errors propagate without retrying. API failures are logged with their HTTP status, provider error code, and response details, with the configured API key redacted.
 
 ## Tests
 
@@ -151,17 +151,17 @@ The test suite mocks the Gemini client, so it does not need an API key or networ
 python -m pytest -v
 ```
 
-Tests cover known orders, unknown orders, lowercase IDs, invalid inputs, schema requirements, unknown tools, malformed arguments, ordinary non-tool responses, mocked tool-call round trips, tool-call limits, and transient API retries.
+Tests cover known orders, unknown orders, lowercase IDs, invalid inputs, schema requirements, unknown tools, malformed arguments, ordinary non-tool responses, mocked tool-call round trips, local order fallback, fallback-model failover, timeouts, tool-call limits, and transient API retries.
 
 ## Security practices
 
-- The API key is read from `GEMINI_API_KEY` and never printed.
+- The API key is read from `GEMINI_API_KEY`, never printed, and redacted from provider error logs.
 - `.env` is excluded by `.gitignore`; `.env.example` contains placeholders only.
 - Only explicitly registered tools can execute.
 - Tool arguments are checked before dispatch.
 - No `eval()` or `exec()` is used.
 - Tool-call rounds are bounded.
-- User-facing API errors are generic and do not expose internal exception details.
+- User-facing API errors are generic; detailed provider errors are recorded in logs with the API key redacted.
 
 ## Common issues
 
