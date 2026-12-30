@@ -47,6 +47,7 @@ def test_mocked_tool_call_then_final_response():
     assert declaration.parameters_json_schema["required"] == ["order_id"]
     assert declaration.parameters_json_schema["properties"]["order_id"]["type"] == "string"
     tool_response = client.models.generate_content.call_args_list[1].kwargs["contents"][-1]
+    assert tool_response["role"] == "user"
     response_part = tool_response["parts"][0].function_response
     assert response_part.name == "lookup_order_status"
     assert response_part.response["result"] == result["tool_results"][0]["result"]
@@ -69,6 +70,7 @@ def test_unknown_order_result_is_returned_to_model_and_user():
     }
     assert result["text"] == "I couldn't find order A999 in the sample records."
     sent_tool_result = client.models.generate_content.call_args_list[1].kwargs["contents"][-1]
+    assert sent_tool_result["role"] == "user"
     response_part = sent_tool_result["parts"][0].function_response
     assert response_part.response["result"] == result["tool_results"][0]["result"]
 

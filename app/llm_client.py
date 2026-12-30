@@ -273,7 +273,7 @@ class GeminiToolCallingAssistant:
                         response={"result": result},
                     )
                 )
-            contents.append({"role": "tool", "parts": response_parts})
+            contents.append({"role": "user", "parts": response_parts})
 
         return {
             "text": "I couldn't complete that request because the tool-call limit was reached. Please try again.",
